@@ -73,6 +73,19 @@ struct FfxBrixelizerHitWithNormal {
     FfxFloat32x3 normal;     ///< The normal of the SDF surface at the hit location.
 };
 
+/// A ray direction with no zero component (vkfw, board #294). The traversal's slab tests multiply by 1 / d: a component
+/// of exactly 0 -- an axis-aligned direction, such as a noon sun at azimuth 0 -- makes it infinite, and 0 * inf a NaN that
+/// ends the march at once, so every ray along that direction read as a miss (Sponza's arcades lit by a sun the roof should
+/// block). Such a component becomes +-1e-7, toward its sign; the ray moves by under a micrometre over a kilometre.
+FfxFloat32x3 FfxBrixelizerSafeRayDirection(FfxFloat32x3 d)
+{
+    const FfxFloat32 tiny = FfxFloat32(1.0e-7);
+    return FfxFloat32x3(
+        abs(d.x) < tiny ? (d.x < FfxFloat32(0.0) ? -tiny : tiny) : d.x,
+        abs(d.y) < tiny ? (d.y < FfxFloat32(0.0) ? -tiny : tiny) : d.y,
+        abs(d.z) < tiny ? (d.z < FfxFloat32(0.0) ? -tiny : tiny) : d.z);
+}
+
 FfxFloat32 FfxBrixelizerGetIntersectCorner(FfxBrixelizerCascadeInfo CINFO, FfxFloat32x3 corner_sign, FfxFloat32x3 ray_cursor, FfxFloat32x3 ray_idirection, FfxFloat32 EPS, inout FfxUInt32x3 coord, FfxFloat32 voxel_k)
 {
     FfxFloat32x3 relative_cascade_origin = CINFO.grid_min - ray_cursor;
@@ -102,8 +115,8 @@ FfxBoolean FfxBrixelizerTraverseRaw(in FfxBrixelizerRayDesc ray_desc, out FfxBri
 
     FfxFloat32x3 ray_origin     = ray_desc.origin;
     FfxFloat32   ray_t          = ray_desc.t_min;
-    FfxFloat32x3 ray_direction  = ray_desc.direction;
-    FfxFloat32x3 ray_idirection = FfxFloat32(1.0) / ray_desc.direction;
+    FfxFloat32x3 ray_direction  = FfxBrixelizerSafeRayDirection(ray_desc.direction);
+    FfxFloat32x3 ray_idirection = FfxFloat32(1.0) / ray_direction;
     FfxFloat32x3 corner_sign    = FfxFloat32x3(
         ray_direction.x > FfxFloat32(0.0) ? FfxFloat32(1.0) : FfxFloat32(0.0),
         ray_direction.y > FfxFloat32(0.0) ? FfxFloat32(1.0) : FfxFloat32(0.0),

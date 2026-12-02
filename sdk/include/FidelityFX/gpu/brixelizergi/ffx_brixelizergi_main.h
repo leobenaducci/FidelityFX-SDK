@@ -1353,7 +1353,7 @@ void FfxBrixelizerGISpecularTrace(FfxUInt32x2 tid)
     
     s_sdf_solve_eps = GetTracingConstantsSpecularSDFSolveEpsilon() / FfxFloat32(8.0);
     
-    FfxFloat32x3    ray_direction  = base_ray.direction;
+    FfxFloat32x3    ray_direction  = FfxBrixelizerSafeRayDirection(base_ray.direction);   // vkfw #294: no zero component
     FfxFloat32x3    ray_origin     = base_ray.origin + (base_ray.normal) * total_pushoff;
     FfxFloat32x3    ray_idirection = FfxFloat32(1.0) / ray_direction;
     const FfxInt32  NUM_TAP_COORDS = 5;
