@@ -216,6 +216,30 @@ FfxFloat32 RoughnessThreshold()
             RWTexture2D<FfxFloat32x3>                       rw_reprojected_radiance             : FFX_DENOISER_DECLARE_UAV(DENOISER_BIND_UAV_REPROJECTED_RADIANCE);
     #endif
 
+#if defined (DENOISER_BIND_SRV_NORMAL_HISTORY) && !defined(FFX_VKFW_DNSR_NORMAL_HISTORY_BILINEAR)
+#define FFX_VKFW_DNSR_NORMAL_HISTORY_BILINEAR
+// vkfw: the history's bilinear sample with the octahedral G-buffer normal (normalsUnpackMul 0): an octahedral fold does not
+// average, so the four texels are decoded first and then weighted, as the hardware filter weights them.
+FfxInt32x2 ffxVkfwTextureSize(Texture2D<FfxFloat32x4> t) { FfxUInt32 w, h; t.GetDimensions(w, h); return FfxInt32x2(w, h); }
+FfxFloat32x3 ffxVkfwSampleNormalHistoryOctahedral(FfxFloat32x2 uv)
+{
+    FfxInt32x2 size = ffxVkfwTextureSize(r_normal_history);
+    FfxFloat32x2 p = uv * FfxFloat32x2(size) - 0.5f;
+    FfxInt32x2 base = FfxInt32x2(floor(p));
+    FfxFloat32x2 f = p - FfxFloat32x2(base);
+    FfxFloat32x3 sum = FfxFloat32x3(0.0f, 0.0f, 0.0f);
+    for (FfxInt32 i = 0; i < 4; ++i)
+    {
+        FfxInt32x2 offset = FfxInt32x2(i & 1, i >> 1);
+        FfxInt32x2 texel = clamp(base + offset, FfxInt32x2(0, 0), size - 1);
+        FfxFloat32 weight = (offset.x != 0 ? f.x : 1.0f - f.x) * (offset.y != 0 ? f.y : 1.0f - f.y);
+        sum += weight * ffxVkfwDecodeGBufferNormal(r_normal_history.Load(FfxInt32x3(texel, 0)));
+    }
+    FfxFloat32 lengthSq = dot(sum, sum);
+    return lengthSq > 1e-12f ? sum * rsqrt(lengthSq) : FfxFloat32x3(0.0f, 0.0f, 0.0f);
+}
+#endif
+
 #if FFX_HALF
 
 
@@ -351,30 +375,6 @@ FfxFloat16 FFX_DNSR_Reflections_SampleRoughnessHistory(FfxFloat32x2 uv)
     return rawRoughness;
 }
 #endif // #if defined (DENOISER_BIND_SRV_ROUGHNESS_HISTORY)
-
-#if defined (DENOISER_BIND_SRV_NORMAL_HISTORY) && !defined(FFX_VKFW_DNSR_NORMAL_HISTORY_BILINEAR)
-#define FFX_VKFW_DNSR_NORMAL_HISTORY_BILINEAR
-// vkfw: the history's bilinear sample with the octahedral G-buffer normal (normalsUnpackMul 0): an octahedral fold does not
-// average, so the four texels are decoded first and then weighted, as the hardware filter weights them.
-FfxInt32x2 ffxVkfwTextureSize(Texture2D<FfxFloat32x4> t) { FfxUInt32 w, h; t.GetDimensions(w, h); return FfxInt32x2(w, h); }
-FfxFloat32x3 ffxVkfwSampleNormalHistoryOctahedral(FfxFloat32x2 uv)
-{
-    FfxInt32x2 size = ffxVkfwTextureSize(r_normal_history);
-    FfxFloat32x2 p = uv * FfxFloat32x2(size) - 0.5f;
-    FfxInt32x2 base = FfxInt32x2(floor(p));
-    FfxFloat32x2 f = p - FfxFloat32x2(base);
-    FfxFloat32x3 sum = FfxFloat32x3(0.0f, 0.0f, 0.0f);
-    for (FfxInt32 i = 0; i < 4; ++i)
-    {
-        FfxInt32x2 offset = FfxInt32x2(i & 1, i >> 1);
-        FfxInt32x2 texel = clamp(base + offset, FfxInt32x2(0, 0), size - 1);
-        FfxFloat32 weight = (offset.x != 0 ? f.x : 1.0f - f.x) * (offset.y != 0 ? f.y : 1.0f - f.y);
-        sum += weight * ffxVkfwDecodeGBufferNormal(r_normal_history.Load(FfxInt32x3(texel, 0)));
-    }
-    FfxFloat32 lengthSq = dot(sum, sum);
-    return lengthSq > 1e-12f ? sum * rsqrt(lengthSq) : FfxFloat32x3(0.0f, 0.0f, 0.0f);
-}
-#endif
 
 #if defined (DENOISER_BIND_SRV_NORMAL_HISTORY)
 FfxFloat16x3 FFX_DNSR_Reflections_LoadWorldSpaceNormalHistory(FfxInt32x2 pixel_coordinate)
