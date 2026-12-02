@@ -28,6 +28,7 @@
 #pragma dxc diagnostic ignored "-Wambig-lit-shift"
 #endif //__hlsl_dx_compiler
 #include "ffx_core.h"
+#include "../ffx_vkfw_gbuffer_normal.h"
 #ifdef __hlsl_dx_compiler
 #pragma dxc diagnostic pop
 #endif //__hlsl_dx_compiler
@@ -288,7 +289,7 @@ FfxBoolean IsRoughnessPerceptual()
     Texture2D<FfxFloat32x2>     r_input_motion_vectors      : FFX_CLASSIFIER_DECLARE_SRV(CLASSIFIER_BIND_SRV_INPUT_MOTION_VECTORS);
 #endif
 #if defined CLASSIFIER_BIND_SRV_INPUT_NORMAL
-    Texture2D<FfxFloat32x3>     r_input_normal              : FFX_CLASSIFIER_DECLARE_SRV(CLASSIFIER_BIND_SRV_INPUT_NORMAL);
+    Texture2D<FfxFloat32x4>     r_input_normal              : FFX_CLASSIFIER_DECLARE_SRV(CLASSIFIER_BIND_SRV_INPUT_NORMAL);
 #endif
 #if defined CLASSIFIER_BIND_SRV_INPUT_MATERIAL_PARAMETERS
     Texture2D<FfxFloat32x4>     r_input_material_parameters : FFX_CLASSIFIER_DECLARE_SRV(CLASSIFIER_BIND_SRV_INPUT_MATERIAL_PARAMETERS);
@@ -334,7 +335,7 @@ FfxBoolean IsRoughnessPerceptual()
 #if defined(CLASSIFIER_BIND_SRV_INPUT_NORMAL)
 FfxFloat32x3 LoadWorldSpaceNormal(FfxInt32x2 pixel_coordinate)
 {
-    return normalize(NormalsUnpackMul() * r_input_normal.Load(FfxInt32x3(pixel_coordinate, 0)).xyz + NormalsUnpackAdd());
+    return ffxVkfwUnpackNormal(r_input_normal.Load(FfxInt32x3(pixel_coordinate, 0)), NormalsUnpackMul(), NormalsUnpackAdd());
 }
 #endif // #if defined(CLASSIFIER_BIND_SRV_INPUT_NORMAL)
 

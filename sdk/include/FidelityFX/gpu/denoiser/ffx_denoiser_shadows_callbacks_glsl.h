@@ -24,6 +24,7 @@
 
 #if defined(FFX_GPU)
 #include "ffx_core.h"
+#include "../ffx_vkfw_gbuffer_normal.h"
 
 #if defined(DENOISER_SHADOWS_BIND_CB0_DENOISER_SHADOWS)
     layout (set = 0, binding = DENOISER_SHADOWS_BIND_CB0_DENOISER_SHADOWS, std140) uniform cb0DenoiserShadows_t
@@ -273,9 +274,7 @@ FfxFloat32 LoadPreviousDepth(FfxInt32x2 p)
 #if defined(DENOISER_SHADOWS_BIND_SRV_NORMAL)
 FfxFloat32x3 LoadNormals(FfxUInt32x2 p)
 {
-    FfxFloat32x3 normal = texelFetch(r_normal, ivec2(p), 0).xyz;
-    normal = normal * NormalsUnpackMul().xxx + NormalsUnpackAdd().xxx;
-    return normalize(normal);
+    return ffxVkfwUnpackNormal(texelFetch(r_normal, ivec2(p), 0), NormalsUnpackMul(), NormalsUnpackAdd());
 }
 #endif // #if defined(DENOISER_SHADOWS_BIND_SRV_NORMAL)
 

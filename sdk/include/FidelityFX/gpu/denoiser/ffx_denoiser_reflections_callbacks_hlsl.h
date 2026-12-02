@@ -28,6 +28,7 @@
 #pragma dxc diagnostic ignored "-Wambig-lit-shift"
 #endif //__hlsl_dx_compiler
 #include "ffx_core.h"
+#include "../ffx_vkfw_gbuffer_normal.h"
 #ifdef __hlsl_dx_compiler
 #pragma dxc diagnostic pop
 #endif //__hlsl_dx_compiler
@@ -162,7 +163,7 @@ FfxFloat32 RoughnessThreshold()
         Texture2D<FfxFloat32x2>     r_input_motion_vectors      : FFX_DENOISER_DECLARE_SRV(DENOISER_BIND_SRV_INPUT_MOTION_VECTORS);
     #endif
     #if defined DENOISER_BIND_SRV_INPUT_NORMAL
-        Texture2D<FfxFloat32x3>     r_input_normal              : FFX_DENOISER_DECLARE_SRV(DENOISER_BIND_SRV_INPUT_NORMAL);
+        Texture2D<FfxFloat32x4>     r_input_normal              : FFX_DENOISER_DECLARE_SRV(DENOISER_BIND_SRV_INPUT_NORMAL);
     #endif
     #if defined DENOISER_BIND_SRV_RADIANCE
         Texture2D<FfxFloat32x4>     r_radiance                  : FFX_DENOISER_DECLARE_SRV(DENOISER_BIND_SRV_RADIANCE);
@@ -186,7 +187,7 @@ FfxFloat32 RoughnessThreshold()
         Texture2D<FfxFloat32>       r_depth_history             : FFX_DENOISER_DECLARE_SRV(DENOISER_BIND_SRV_DEPTH_HISTORY);
     #endif
     #if defined DENOISER_BIND_SRV_NORMAL_HISTORY
-        Texture2D<FfxFloat32x3>     r_normal_history            : FFX_DENOISER_DECLARE_SRV(DENOISER_BIND_SRV_NORMAL_HISTORY);
+        Texture2D<FfxFloat32x4>     r_normal_history            : FFX_DENOISER_DECLARE_SRV(DENOISER_BIND_SRV_NORMAL_HISTORY);
     #endif
     #if defined DENOISER_BIND_SRV_ROUGHNESS_HISTORY
         Texture2D<FfxFloat32>       r_roughness_history         : FFX_DENOISER_DECLARE_SRV(DENOISER_BIND_SRV_ROUGHNESS_HISTORY);
@@ -221,7 +222,7 @@ FfxFloat32 RoughnessThreshold()
 FfxFloat16x3 FFX_DENOISER_LoadWorldSpaceNormalH(FfxInt32x2 pixel_coordinate)
 {
     #if defined(DENOISER_BIND_SRV_INPUT_NORMAL)
-        return normalize((FfxFloat16x3)(NormalsUnpackMul() * r_input_normal.Load(FfxInt32x3(pixel_coordinate, 0)) + NormalsUnpackAdd()));
+        return (FfxFloat16x3)ffxVkfwUnpackNormal(r_input_normal.Load(FfxInt32x3(pixel_coordinate, 0)), NormalsUnpackMul(), NormalsUnpackAdd());
     #else
         return 0.0f;
     #endif // #if defined(DENOISER_BIND_SRV_INPUT_NORMAL) 
@@ -351,17 +352,43 @@ FfxFloat16 FFX_DNSR_Reflections_SampleRoughnessHistory(FfxFloat32x2 uv)
 }
 #endif // #if defined (DENOISER_BIND_SRV_ROUGHNESS_HISTORY)
 
+#if defined (DENOISER_BIND_SRV_NORMAL_HISTORY) && !defined(FFX_VKFW_DNSR_NORMAL_HISTORY_BILINEAR)
+#define FFX_VKFW_DNSR_NORMAL_HISTORY_BILINEAR
+// vkfw: the history's bilinear sample with the octahedral G-buffer normal (normalsUnpackMul 0): an octahedral fold does not
+// average, so the four texels are decoded first and then weighted, as the hardware filter weights them.
+FfxInt32x2 ffxVkfwTextureSize(Texture2D<FfxFloat32x4> t) { FfxUInt32 w, h; t.GetDimensions(w, h); return FfxInt32x2(w, h); }
+FfxFloat32x3 ffxVkfwSampleNormalHistoryOctahedral(FfxFloat32x2 uv)
+{
+    FfxInt32x2 size = ffxVkfwTextureSize(r_normal_history);
+    FfxFloat32x2 p = uv * FfxFloat32x2(size) - 0.5f;
+    FfxInt32x2 base = FfxInt32x2(floor(p));
+    FfxFloat32x2 f = p - FfxFloat32x2(base);
+    FfxFloat32x3 sum = FfxFloat32x3(0.0f, 0.0f, 0.0f);
+    for (FfxInt32 i = 0; i < 4; ++i)
+    {
+        FfxInt32x2 offset = FfxInt32x2(i & 1, i >> 1);
+        FfxInt32x2 texel = clamp(base + offset, FfxInt32x2(0, 0), size - 1);
+        FfxFloat32 weight = (offset.x != 0 ? f.x : 1.0f - f.x) * (offset.y != 0 ? f.y : 1.0f - f.y);
+        sum += weight * ffxVkfwDecodeGBufferNormal(r_normal_history.Load(FfxInt32x3(texel, 0)));
+    }
+    FfxFloat32 lengthSq = dot(sum, sum);
+    return lengthSq > 1e-12f ? sum * rsqrt(lengthSq) : FfxFloat32x3(0.0f, 0.0f, 0.0f);
+}
+#endif
+
 #if defined (DENOISER_BIND_SRV_NORMAL_HISTORY)
 FfxFloat16x3 FFX_DNSR_Reflections_LoadWorldSpaceNormalHistory(FfxInt32x2 pixel_coordinate)
 {
-    return normalize((FfxFloat16x3)(NormalsUnpackMul() * r_normal_history.Load(FfxInt32x3(pixel_coordinate, 0)) + NormalsUnpackAdd()));
+    return (FfxFloat16x3)ffxVkfwUnpackNormal(r_normal_history.Load(FfxInt32x3(pixel_coordinate, 0)), NormalsUnpackMul(), NormalsUnpackAdd());
 }
 #endif // #if defined (DENOISER_BIND_SRV_NORMAL_HISTORY)
 
 #if defined (DENOISER_BIND_SRV_NORMAL_HISTORY)
 FfxFloat16x3 FFX_DNSR_Reflections_SampleWorldSpaceNormalHistory(FfxFloat32x2 uv)
 {
-    return normalize((FfxFloat16x3)(NormalsUnpackMul() * r_normal_history.SampleLevel(s_LinearSampler, uv, 0.0f) + NormalsUnpackAdd()));
+    if (NormalsUnpackMul() == 0.0f)
+        return (FfxFloat16x3)ffxVkfwSampleNormalHistoryOctahedral(uv);
+    return normalize((FfxFloat16x3)(NormalsUnpackMul() * r_normal_history.SampleLevel(s_LinearSampler, uv, 0.0f).xyz + NormalsUnpackAdd()));
 }
 #endif // #if defined (DENOISER_BIND_SRV_NORMAL_HISTORY)
 
@@ -431,7 +458,7 @@ FfxFloat32 LoadVariance(FfxInt32x3 coordinate)
 FfxFloat32x3 FFX_DENOISER_LoadWorldSpaceNormal(FfxInt32x2 pixel_coordinate)
 {
 #if defined(DENOISER_BIND_SRV_INPUT_NORMAL)
-    return normalize(NormalsUnpackMul() * r_input_normal.Load(FfxInt32x3(pixel_coordinate, 0)) + NormalsUnpackAdd());
+    return ffxVkfwUnpackNormal(r_input_normal.Load(FfxInt32x3(pixel_coordinate, 0)), NormalsUnpackMul(), NormalsUnpackAdd());
 #else
     return 0.0f;
 #endif
@@ -546,14 +573,16 @@ FfxFloat32 FFX_DNSR_Reflections_SampleRoughnessHistory(FfxFloat32x2 uv)
 #if defined (DENOISER_BIND_SRV_NORMAL_HISTORY)
 FfxFloat32x3 FFX_DNSR_Reflections_LoadWorldSpaceNormalHistory(FfxInt32x2 pixel_coordinate)
 {
-    return normalize((FfxFloat32x3)(NormalsUnpackMul() * r_normal_history.Load(FfxInt32x3(pixel_coordinate, 0)) + NormalsUnpackAdd()));
+    return ffxVkfwUnpackNormal(r_normal_history.Load(FfxInt32x3(pixel_coordinate, 0)), NormalsUnpackMul(), NormalsUnpackAdd());
 }
 #endif // #if defined (DENOISER_BIND_SRV_NORMAL_HISTORY)
 
 #if defined (DENOISER_BIND_SRV_NORMAL_HISTORY)
 FfxFloat32x3 FFX_DNSR_Reflections_SampleWorldSpaceNormalHistory(FfxFloat32x2 uv)
 {
-    return normalize((FfxFloat32x3)(NormalsUnpackMul() * r_normal_history.SampleLevel(s_LinearSampler, uv, 0.0f) + NormalsUnpackAdd()));
+    if (NormalsUnpackMul() == 0.0f)
+        return ffxVkfwSampleNormalHistoryOctahedral(uv);
+    return normalize((FfxFloat32x3)(NormalsUnpackMul() * r_normal_history.SampleLevel(s_LinearSampler, uv, 0.0f).xyz + NormalsUnpackAdd()));
 }
 #endif // #if defined (DENOISER_BIND_SRV_NORMAL_HISTORY)
 

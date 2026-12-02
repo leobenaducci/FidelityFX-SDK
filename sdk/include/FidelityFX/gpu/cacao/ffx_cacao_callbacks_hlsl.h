@@ -28,6 +28,7 @@
 #pragma dxc diagnostic ignored "-Wambig-lit-shift"
 #endif //__hlsl_dx_compiler
 #include "ffx_core.h"
+#include "../ffx_vkfw_gbuffer_normal.h"
 #ifdef __hlsl_dx_compiler
 #pragma dxc diagnostic pop
 #endif //__hlsl_dx_compiler
@@ -697,8 +698,7 @@ FfxFloat32x4 FFX_CACAO_Prepare_GatherDepthOffset(FfxFloat32x2 uv, FfxInt32x2 off
 #if defined CACAO_BIND_SRV_NORMAL_IN
 FfxFloat32x3 FFX_CACAO_Prepare_LoadNormal(FfxUInt32x2 coord)
 {
-    FfxFloat32x3 normal = g_NormalIn.Load(FfxInt32x3(coord, 0)).xyz;
-    normal = normal * NormalsUnpackMul().xxx + NormalsUnpackAdd().xxx;
+    FfxFloat32x3 normal = ffxVkfwUnpackNormalRaw(g_NormalIn.Load(FfxInt32x3(coord, 0)), NormalsUnpackMul(), NormalsUnpackAdd());
     normal = mul(normal, (float3x3)NormalsWorldToViewspaceMatrix()).xyz;
     // normal = normalize(normal);
     return normal;

@@ -24,6 +24,7 @@
 
 #if defined(FFX_GPU)
 #include "ffx_core.h"
+#include "../ffx_vkfw_gbuffer_normal.h"
 
 #ifndef FFX_PREFER_WAVE64
 #define FFX_PREFER_WAVE64
@@ -619,8 +620,7 @@ FfxFloat32x4 FFX_CACAO_Prepare_GatherDepthOffset(FfxFloat32x2 uv, FfxInt32x2 off
 #if defined CACAO_BIND_SRV_NORMAL_IN
 FfxFloat32x3 FFX_CACAO_Prepare_LoadNormal(FfxUInt32x2 coord)
 {
-    FfxFloat32x3 normal = texelFetch(g_NormalIn, FfxInt32x2(coord), 0).xyz;
-    normal = normal * NormalsUnpackMul().xxx + NormalsUnpackAdd().xxx;
+    FfxFloat32x3 normal = ffxVkfwUnpackNormalRaw(texelFetch(g_NormalIn, FfxInt32x2(coord), 0), NormalsUnpackMul(), NormalsUnpackAdd());
     normal = FFX_TRANSFORM_VECTOR(normal, FfxFloat32x3x3(NormalsWorldToViewspaceMatrix())).xyz;
     return normal;
 }

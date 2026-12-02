@@ -24,6 +24,7 @@
 
 #if defined(FFX_GPU)
 #include "ffx_core.h"
+#include "../ffx_vkfw_gbuffer_normal.h"
 
 #ifndef FFX_PREFER_WAVE64
 #define FFX_PREFER_WAVE64
@@ -371,7 +372,7 @@ layout (set = 0, binding = 1001) uniform sampler s_LinearSampler;
 FfxFloat32x3 LoadWorldSpaceNormal(FfxInt32x2 pixel_coordinate)
 {
 #if defined(CLASSIFIER_BIND_SRV_INPUT_NORMAL)
-    return normalize(NormalsUnpackMul() * texelFetch(r_input_normal, pixel_coordinate, 0).xyz + NormalsUnpackAdd());
+    return ffxVkfwUnpackNormal(texelFetch(r_input_normal, pixel_coordinate, 0), NormalsUnpackMul(), NormalsUnpackAdd());
 #else
     return FfxFloat32x3(0.f);
 #endif

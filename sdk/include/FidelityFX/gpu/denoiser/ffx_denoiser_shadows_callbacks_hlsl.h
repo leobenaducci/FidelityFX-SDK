@@ -28,6 +28,7 @@
 #pragma dxc diagnostic ignored "-Wambig-lit-shift"
 #endif //__hlsl_dx_compiler
 #include "ffx_core.h"
+#include "../ffx_vkfw_gbuffer_normal.h"
 #ifdef __hlsl_dx_compiler
 #pragma dxc diagnostic pop
 #endif //__hlsl_dx_compiler
@@ -133,7 +134,7 @@
     Texture2D<FfxFloat32x2>                 r_velocity                      : FFX_DENOISER_SHADOWS_DECLARE_SRV(DENOISER_SHADOWS_BIND_SRV_VELOCITY);
 #endif
 #if defined DENOISER_SHADOWS_BIND_SRV_NORMAL
-    Texture2D<FfxFloat32x3>                 r_normal                        : FFX_DENOISER_SHADOWS_DECLARE_SRV(DENOISER_SHADOWS_BIND_SRV_NORMAL);
+    Texture2D<FfxFloat32x4>                 r_normal                        : FFX_DENOISER_SHADOWS_DECLARE_SRV(DENOISER_SHADOWS_BIND_SRV_NORMAL);
 #endif
 #if defined DENOISER_SHADOWS_BIND_SRV_HISTORY
     Texture2D<FfxFloat32x2>                 r_history                       : FFX_DENOISER_SHADOWS_DECLARE_SRV(DENOISER_SHADOWS_BIND_SRV_HISTORY);
@@ -290,9 +291,7 @@ FfxFloat32 LoadPreviousDepth(FfxInt32x2 p)
 #if defined(DENOISER_SHADOWS_BIND_SRV_NORMAL)
 FfxFloat32x3 LoadNormals(FfxInt32x2 p)
 {
-    FfxFloat32x3 normal = r_normal.Load(FfxInt32x3(p, 0)).xyz;
-    normal = normal * NormalsUnpackMul().xxx + NormalsUnpackAdd().xxx;
-    return normalize(normal);
+    return ffxVkfwUnpackNormal(r_normal.Load(FfxInt32x3(p, 0)), NormalsUnpackMul(), NormalsUnpackAdd());
 }
 #endif // #if defined(DENOISER_SHADOWS_BIND_SRV_NORMAL)
 

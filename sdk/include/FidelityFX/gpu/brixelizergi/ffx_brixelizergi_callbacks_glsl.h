@@ -27,6 +27,7 @@
 
 #include "ffx_brixelizer_host_gpu_shared.h"
 #include "ffx_brixelizergi_host_interface.h"
+#include "../ffx_vkfw_gbuffer_normal.h"
 
 #if defined(FFX_GPU)
 #ifndef FFX_PREFER_WAVE64
@@ -1073,28 +1074,28 @@ FfxFloat32 SamplePrevDepth(FfxFloat32x2 uv)
 #if defined BRIXELIZER_GI_BIND_SRV_INPUT_NORMAL
 FfxFloat32x3 LoadWorldNormal(FfxUInt32x2 pixel_coordinate)
 {
-    return normalize(texelFetch(g_normal, FfxInt32x2(pixel_coordinate), 0).xyz * g_sdfgi_constants.data.normalsUnpackMul + g_sdfgi_constants.data.normalsUnpackAdd);
+    return ffxVkfwUnpackNormal(texelFetch(g_normal, FfxInt32x2(pixel_coordinate), 0), g_sdfgi_constants.data.normalsUnpackMul, g_sdfgi_constants.data.normalsUnpackAdd);
 }
 #endif
 
 #if defined BRIXELIZER_GI_BIND_SRV_INPUT_HISTORY_NORMAL
 FfxFloat32x3 LoadPrevWorldNormal(FfxUInt32x2 pixel_coordinate)
 {
-    return normalize(texelFetch(g_history_normal, FfxInt32x2(pixel_coordinate), 0).xyz * g_sdfgi_constants.data.normalsUnpackMul + g_sdfgi_constants.data.normalsUnpackAdd);
+    return ffxVkfwUnpackNormal(texelFetch(g_history_normal, FfxInt32x2(pixel_coordinate), 0), g_sdfgi_constants.data.normalsUnpackMul, g_sdfgi_constants.data.normalsUnpackAdd);
 }
 #endif
 
 #if defined BRIXELIZER_GI_BIND_SRV_INPUT_NORMAL
 FfxFloat32x3 SampleWorldNormal(FfxFloat32x2 uv)
 {
-    return normalize(textureLod(sampler2D(g_normal, g_clamp_nearest_sampler), uv, 0.0f).xyz * g_sdfgi_constants.data.normalsUnpackMul + g_sdfgi_constants.data.normalsUnpackAdd);
+    return ffxVkfwUnpackNormal(textureLod(sampler2D(g_normal, g_clamp_nearest_sampler), uv, 0.0f), g_sdfgi_constants.data.normalsUnpackMul, g_sdfgi_constants.data.normalsUnpackAdd);
 }
 #endif
 
 #if defined BRIXELIZER_GI_BIND_SRV_INPUT_HISTORY_NORMAL
 FfxFloat32x3 SamplePrevWorldNormal(FfxFloat32x2 uv)
 {
-    return normalize(textureLod(sampler2D(g_history_normal, g_clamp_nearest_sampler), uv, 0.0f).xyz * g_sdfgi_constants.data.normalsUnpackMul + g_sdfgi_constants.data.normalsUnpackAdd);
+    return ffxVkfwUnpackNormal(textureLod(sampler2D(g_history_normal, g_clamp_nearest_sampler), uv, 0.0f), g_sdfgi_constants.data.normalsUnpackMul, g_sdfgi_constants.data.normalsUnpackAdd);
 }
 #endif
 
@@ -1330,19 +1331,23 @@ FfxFloat32x4 GatherSourcePrevDepth(FfxFloat32x2 uv)
 #if defined BRIXELIZER_GI_BIND_SRV_SOURCE_NORMAL
 FfxFloat32x3 LoadSourceNormal(FfxUInt32x2 coord)
 {
-    return normalize(texelFetch(g_src_normal, FfxInt32x2(coord), 0).xyz * g_sdfgi_constants.data.normalsUnpackMul + g_sdfgi_constants.data.normalsUnpackAdd);
+    return ffxVkfwUnpackNormal(texelFetch(g_src_normal, FfxInt32x2(coord), 0), g_sdfgi_constants.data.normalsUnpackMul, g_sdfgi_constants.data.normalsUnpackAdd);
 }
 
+// vkfw: with the octahedral G-buffer normal (normalsUnpackMul 0) the copy keeps .w, the has-surface bits, in .z (the tangent's
+// angle, which no load reads); StoreDownsampledNormal puts it back in .w.
 FfxFloat32x3 SampleSourceNormal(FfxFloat32x2 uv)
 {
-    return textureLod(sampler2D(g_src_normal, g_clamp_nearest_sampler), uv, 0.0f).rgb;
+    FfxFloat32x4 texel = textureLod(sampler2D(g_src_normal, g_clamp_nearest_sampler), uv, 0.0f);
+    return g_sdfgi_constants.data.normalsUnpackMul == 0.0f ? texel.xyw : texel.rgb;
 }
 #endif
 
 #if defined BRIXELIZER_GI_BIND_SRV_SOURCE_HISTORY_NORMAL
 FfxFloat32x3 SampleSourcePrevNormal(FfxFloat32x2 uv)
 {
-    return textureLod(sampler2D(g_src_history_normal, g_clamp_nearest_sampler), uv, 0.0f).rgb;
+    FfxFloat32x4 texel = textureLod(sampler2D(g_src_history_normal, g_clamp_nearest_sampler), uv, 0.0f);
+    return g_sdfgi_constants.data.normalsUnpackMul == 0.0f ? texel.xyw : texel.rgb;
 }
 #endif
 
@@ -1398,14 +1403,14 @@ void StoreDownsampledPrevDepth(FfxUInt32x2 pixel_coordinate, FfxFloat32 value)
 #if defined BRIXELIZER_GI_BIND_UAV_DOWNSAMPLED_NORMAL
 void StoreDownsampledNormal(FfxUInt32x2 pixel_coordinate, FfxFloat32x3 value)
 {
-    imageStore(g_downsampled_normal, FfxInt32x2(pixel_coordinate), FfxFloat32x4(value, 0.0f));
+    imageStore(g_downsampled_normal, FfxInt32x2(pixel_coordinate), g_sdfgi_constants.data.normalsUnpackMul == 0.0f ? FfxFloat32x4(value.xy, 0.0f, value.z) : FfxFloat32x4(value, 0.0f));
 }
 #endif
 
 #if defined BRIXELIZER_GI_BIND_UAV_DOWNSAMPLED_HISTORY_NORMAL
 void StoreDownsampledPrevNormal(FfxUInt32x2 pixel_coordinate, FfxFloat32x3 value)
 {
-    imageStore(g_downsampled_history_normal, FfxInt32x2(pixel_coordinate), FfxFloat32x4(value, 0.0f));
+    imageStore(g_downsampled_history_normal, FfxInt32x2(pixel_coordinate), g_sdfgi_constants.data.normalsUnpackMul == 0.0f ? FfxFloat32x4(value.xy, 0.0f, value.z) : FfxFloat32x4(value, 0.0f));
 }
 #endif
 
