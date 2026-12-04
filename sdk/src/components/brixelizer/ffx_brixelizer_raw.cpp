@@ -2143,8 +2143,12 @@ FfxErrorCode ffxBrixelizerRawContextCreateInstances(FfxBrixelizerRawContext* unc
         instanceFlags |= (desc->indexFormat == FFX_INDEX_TYPE_UINT32) ? 0 : FFX_BRIXELIZER_INSTANCE_FLAG_USE_U16_INDEX;
         instanceFlags |= (desc->vertexFormat == FFX_SURFACE_FORMAT_R16G16B16A16_FLOAT) ? FFX_BRIXELIZER_INSTANCE_FLAG_USE_RGBA16_VERTEX : 0;
         instanceFlags |= (desc->flags & FFX_BRIXELIZER_RAW_INSTANCE_FLAG_USE_INDEXLESS_QUAD_LIST) ? FFX_BRIXELIZER_INSTANCE_FLAG_USE_INDEXLESS_QUAD_LIST : 0;
+        // vkfw patch: SNORM16 positions name their own format; the shader tests this flag before the RGBA16 one.
+        const bool bPositionSnorm16 = (desc->flags & FFX_BRIXELIZER_RAW_INSTANCE_FLAG_POSITION_SNORM16) != 0;
+        if (bPositionSnorm16)
+            instanceFlags = (instanceFlags & ~uint32_t(FFX_BRIXELIZER_INSTANCE_FLAG_USE_RGBA16_VERTEX)) | FFX_BRIXELIZER_INSTANCE_FLAG_USE_SNORM16_VERTEX;
 
-        FFX_ASSERT(desc->vertexFormat == FFX_SURFACE_FORMAT_R16G16B16A16_FLOAT || desc->vertexFormat == FFX_SURFACE_FORMAT_R32G32B32_FLOAT);
+        FFX_ASSERT(bPositionSnorm16 || desc->vertexFormat == FFX_SURFACE_FORMAT_R16G16B16A16_FLOAT || desc->vertexFormat == FFX_SURFACE_FORMAT_R32G32B32_FLOAT);
         FFX_ASSERT(desc->indexFormat == FFX_INDEX_TYPE_UINT32 || desc->indexFormat == FFX_INDEX_TYPE_UINT16);
 
         instanceInfo->vertexBufferOffset = desc->vertexBufferOffset;

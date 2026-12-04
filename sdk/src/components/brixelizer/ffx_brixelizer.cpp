@@ -1029,7 +1029,7 @@ FfxErrorCode ffxBrixelizerCreateInstances(FfxBrixelizerContext* uncastContext, c
         instanceDesc->vertexCount        = desc->vertexCount;
         instanceDesc->vertexFormat       = desc->vertexFormat;
 
-        instanceDesc->flags = FFX_BRIXELIZER_RAW_INSTANCE_FLAG_NONE;
+        instanceDesc->flags = (desc->flags & FFX_BRIXELIZER_INSTANCE_FLAG_POSITION_SNORM16) ? FFX_BRIXELIZER_RAW_INSTANCE_FLAG_POSITION_SNORM16 : FFX_BRIXELIZER_RAW_INSTANCE_FLAG_NONE;
 
         instanceDesc->outInstanceID = &instanceIDs[i];
     }

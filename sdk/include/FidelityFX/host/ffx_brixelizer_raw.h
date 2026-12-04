@@ -204,6 +204,8 @@ typedef enum FfxBrixelizerRawJobFlags {
 typedef enum FfxBrixelizerRawInstanceFlags {
     FFX_BRIXELIZER_RAW_INSTANCE_FLAG_NONE = 0u,
     FFX_BRIXELIZER_RAW_INSTANCE_FLAG_USE_INDEXLESS_QUAD_LIST = 1u << 1u,
+    /// vkfw patch: positions are SNORM16 x4 (FFX_BRIXELIZER_INSTANCE_FLAG_POSITION_SNORM16); vertexFormat is ignored.
+    FFX_BRIXELIZER_RAW_INSTANCE_FLAG_POSITION_SNORM16 = 1u << 2u,
 } FfxBrixelizerRawInstanceFlags;
 
 /// A structure encapsulating the FidelityFX Brixelizer context.

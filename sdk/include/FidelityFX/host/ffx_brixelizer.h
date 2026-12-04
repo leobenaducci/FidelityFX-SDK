@@ -213,6 +213,11 @@ typedef enum FfxBrixelizerInstanceFlags {
     /// vkfw patch: a persistent instance (it has an id, and is deleted like a static one) baked into the mover cascades
     /// (FFX_BRIXELIZER_CASCADE_MOVER), or the dynamic cascade at a level that has none. Never into a static cascade.
     FFX_BRIXELIZER_INSTANCE_FLAG_MOVER = 1 << 2,
+    /// vkfw patch: the vertex position is four SNORM16 values (w unused), read as max(q / 32767, -1) -- what Vulkan's
+    /// R16G16B16A16_SNORM gives. The SDK has no such surface format, so this flag names it; vertexFormat is then ignored.
+    /// The instance transform maps the decoded [-1, 1] box to the world (a mesh quantized to a grid folds the grid's
+    /// centre and half-extent into it).
+    FFX_BRIXELIZER_INSTANCE_FLAG_POSITION_SNORM16 = 1 << 3,
 } FfxBrixelizerInstanceFlags;
 
 /// A structure encapsulating the parameters necessary to create an instance with Brixelizer.

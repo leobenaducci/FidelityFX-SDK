@@ -115,6 +115,13 @@ FfxFloat32x4 FFX_Fetch_float4(FfxUInt32 buffer_id, FfxUInt32 offset, FfxUInt32 v
 
 FfxFloat32x3 FFX_Fetch_Position(FfxUInt32 flags, FfxUInt32 buffer_id, FfxUInt32 offset, FfxUInt32 vertex_id, FfxUInt32 stride)
 {
+    // vkfw patch: SNORM16 x4, decoded as R16G16B16A16_SNORM is (q / 32767, -32768 clamped to -1), so the SDF is built from
+    // the same values the rasterizer and the acceleration structures see.
+    if (FFX_HAS_FLAG(flags, FFX_BRIXELIZER_INSTANCE_FLAG_USE_SNORM16_VERTEX)) {
+        FfxUInt32x2 pack = LoadVertexBufferUInt2(buffer_id, (offset + stride * vertex_id) / FFX_BRIXELIZER_SIZEOF_UINT);
+        FfxInt32x3  q    = FfxInt32x3(FfxInt32(pack.x << FfxUInt32(16)) >> FfxInt32(16), FfxInt32(pack.x) >> FfxInt32(16), FfxInt32(pack.y << FfxUInt32(16)) >> FfxInt32(16));
+        return max(FfxFloat32x3(q) / FfxFloat32(32767.0), FFX_BROADCAST_FLOAT32X3(-1.0));
+    }
     if (FFX_HAS_FLAG(flags, FFX_BRIXELIZER_INSTANCE_FLAG_USE_RGBA16_VERTEX)) {
         FfxUInt32x2 pack = LoadVertexBufferUInt2(buffer_id, (offset + stride * vertex_id) / FFX_BRIXELIZER_SIZEOF_UINT);
         
