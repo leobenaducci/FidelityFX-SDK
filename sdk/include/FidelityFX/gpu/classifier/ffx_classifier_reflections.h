@@ -273,7 +273,9 @@ void ClassifyTiles(FfxUInt32x2  dispatch_thread_id,
     needs_sw_ray = needs_ray && enable_screen_space_tracing;
 
     FfxBoolean needs_hw_ray = false;
-    if (enable_hw_ray_tracing && roughness < RTRoughnessThreshold())
+    // vkfw: a pixel the application marks screen-space only (IsScreenSpaceOnlyFromMaterialParametersInput; vkfw's lighting plan
+    // decision 8, a glossy dielectric) never goes on the hardware list, whatever its tile's class: it keeps its software ray.
+    if (enable_hw_ray_tracing && roughness < RTRoughnessThreshold() && !IsScreenSpaceOnlyFromMaterialParametersInput(FfxUInt32x3(dispatch_thread_id, 0)))
     {
         FfxBoolean checkerboard = ((group_thread_id.x ^ group_thread_id.y) & 1) == 0;
         needs_sw_ray            = needs_sw_ray && ((g_TileClass == TILE_CLASS_FULL_SW ? true : (g_TileClass == TILE_CLASS_HALF_SW ? checkerboard : false)));

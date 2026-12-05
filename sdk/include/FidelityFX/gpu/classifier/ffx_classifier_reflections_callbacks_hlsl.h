@@ -433,6 +433,18 @@ FfxFloat32 LoadRoughnessFromMaterialParametersInput(FfxUInt32x3 coordinate) /**/
 }
 #endif // #if defined (CLASSIFIER_BIND_SRV_INPUT_MATERIAL_PARAMETERS)
 
+// vkfw: whether the application marks a pixel for screen-space rays only, never the hardware list (vkfw's lighting plan decision
+// 8). vkfw's material parameters carry it in .w, a 2-bit field as unorm (its reflection mode), the value 3. Without the material
+// parameters bound, no pixel is: the classification is upstream's.
+FfxBoolean IsScreenSpaceOnlyFromMaterialParametersInput(FfxUInt32x3 coordinate)
+{
+#if defined (CLASSIFIER_BIND_SRV_INPUT_MATERIAL_PARAMETERS)
+    return FfxUInt32(round(saturate(r_input_material_parameters.Load(coordinate).w) * 3.0f)) == 3u;
+#else
+    return false;
+#endif
+}
+
 #if defined (CLASSIFIER_BIND_SRV_VARIANCE_HISTORY)
 FfxFloat32 SampleVarianceHistory(FfxFloat32x2 coordinate)
 {
