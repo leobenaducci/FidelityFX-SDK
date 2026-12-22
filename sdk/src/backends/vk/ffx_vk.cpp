@@ -34,6 +34,7 @@
 #endif  // _WIN32
 
 #include <vulkan/vulkan.h>
+#include <cstdio>  // vkfw patch: ScheduleGpuJobVK
 #include <vector>  // vkfw patch: ffxSetQueueFamiliesVK
 
 // prototypes for functions in the interface
@@ -365,7 +366,8 @@ FFX_API size_t ffxGetScratchMemorySizeVK(VkPhysicalDevice physicalDevice, size_t
         vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &numExtensions, nullptr);
 
     uint32_t extensionPropArraySize = sizeof(VkExtensionProperties) * numExtensions;
-    uint32_t gpuJobDescArraySize = FFX_ALIGN_UP(maxContexts * FFX_MAX_GPU_JOBS * sizeof(FfxGpuJobDescription), sizeof(uint32_t));
+    // vkfw patch: pGpuJobs is one queue for every context, of FFX_MAX_GPU_JOBS jobs in all, as gpuJobOwners beside it (upstream: as many for each)
+    uint32_t gpuJobDescArraySize = FFX_ALIGN_UP(FFX_MAX_GPU_JOBS * sizeof(FfxGpuJobDescription), sizeof(uint32_t));
     uint32_t resourceViewArraySize = FFX_ALIGN_UP(((maxContexts * FFX_MAX_QUEUED_FRAMES * FFX_MAX_RESOURCE_COUNT * 2) + FFX_MAX_BINDLESS_DESCRIPTOR_COUNT) * sizeof(BackendContext_VK::VkResourceView), sizeof(uint32_t));
     uint32_t stagingRingBufferArraySize = FFX_ALIGN_UP(maxContexts * FFX_CONSTANT_BUFFER_RING_BUFFER_SIZE, sizeof(uint32_t));
     uint32_t pipelineArraySize = FFX_ALIGN_UP(maxContexts * FFX_MAX_PASS_COUNT * sizeof(BackendContext_VK::PipelineLayout), sizeof(uint32_t));
@@ -1618,7 +1620,7 @@ FfxErrorCode CreateBackendContextVK(FfxInterface* backendInterface, FfxEffect ef
         new (&backendContext->uniformBufferMutex) std::mutex();
 
         // Map all of our pointers
-        uint32_t gpuJobDescArraySize   = FFX_ALIGN_UP(backendContext->maxEffectContexts * FFX_MAX_GPU_JOBS * sizeof(FfxGpuJobDescription), sizeof(uint32_t));
+        uint32_t gpuJobDescArraySize   = FFX_ALIGN_UP(FFX_MAX_GPU_JOBS * sizeof(FfxGpuJobDescription), sizeof(uint32_t));
         uint32_t resourceViewArraySize = FFX_ALIGN_UP(((backendContext->maxEffectContexts * FFX_MAX_QUEUED_FRAMES * FFX_MAX_RESOURCE_COUNT * 2) + FFX_MAX_BINDLESS_DESCRIPTOR_COUNT) * sizeof(BackendContext_VK::VkResourceView), sizeof(uint32_t));
         uint32_t stagingRingBufferArraySize = FFX_ALIGN_UP(backendContext->maxEffectContexts * FFX_CONSTANT_BUFFER_RING_BUFFER_SIZE, sizeof(uint32_t));
         uint32_t pipelineArraySize = FFX_ALIGN_UP(backendContext->maxEffectContexts * FFX_MAX_PASS_COUNT * sizeof(BackendContext_VK::PipelineLayout), sizeof(uint32_t));
@@ -2851,7 +2853,7 @@ FfxErrorCode CreateResourceVK(
         copyJob.copyJobDescriptor.dstOffset = 0;
         copyJob.copyJobDescriptor.size      = 0;
 
-        backendInterface->fpScheduleGpuJob(backendInterface, &copyJob);
+        FFX_RETURN_ON_ERROR(backendInterface->fpScheduleGpuJob(backendInterface, &copyJob) == FFX_OK, FFX_ERROR_OUT_OF_RANGE);
         // vkfw patch: run only by this effect's own next dispatch. Any other's could be recorded into a command buffer that
         // reaches the queue after this effect's first dispatch, whose barriers start from the state the copy leaves
         // (COPY_DEST) -- the image is still UNDEFINED there (several threads recording, as vkfw's parallel graphs do).
@@ -4152,7 +4154,13 @@ FfxErrorCode ScheduleGpuJobVK(FfxInterface* backendInterface, const FfxGpuJobDes
 
     BackendContext_VK* backendContext = (BackendContext_VK*)backendInterface->scratchBuffer;
 
+    // vkfw patch: refused in every build, not only asserted: one more would be written past the queue
     FFX_ASSERT(backendContext->gpuJobCount < FFX_MAX_GPU_JOBS);
+    if (backendContext->gpuJobCount >= FFX_MAX_GPU_JOBS)
+    {
+        fprintf(stderr, "FidelityFX: the job queue is full (%d jobs); a job is dropped\n", FFX_MAX_GPU_JOBS);
+        return FFX_ERROR_OUT_OF_RANGE;
+    }
 
     backendContext->pGpuJobs[backendContext->gpuJobCount] = *job;
     backendContext->gpuJobOwners[backendContext->gpuJobCount] = 0;  // vkfw patch: any effect's dispatch
