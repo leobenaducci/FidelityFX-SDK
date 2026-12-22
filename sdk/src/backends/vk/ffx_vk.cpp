@@ -65,11 +65,9 @@ void                   RegisterConstantBufferAllocatorVK(FfxInterface* backendIn
 
 static VkDeviceContext sVkDeviceContext = { VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE };
 
-#define MAX_PIPELINE_USAGE_PER_FRAME      (10) // Required to make sure passes that are called more than once per-frame don't have their descriptors overwritten.
-// vkfw patch: the descriptor sets each pipeline cycles through a frame, apart from the global pool's sizing (which keeps
-// MAX_PIPELINE_USAGE_PER_FRAME: that pool is sized for every possible context's every pass, orders of magnitude above what is ever
-// allocated, so a deeper ring for the passes that exist costs nothing it does not already reserve). Brixelizer's extra level updates
-// (FfxBrixelizerUpdateDescription::extraLevelMask) run the AABB tree pass three times a level, up to nine levels a frame.
+// vkfw patch: the descriptor sets each pipeline cycles through a frame, allocated from the pipeline layout's own pool. Brixelizer's
+// extra level updates (FfxBrixelizerUpdateDescription::extraLevelMask) run the AABB tree pass three times a level, up to nine levels
+// a frame.
 #define PIPELINE_DESCRIPTOR_SETS_PER_FRAME (24)
 #define MAX_DESCRIPTOR_SET_LAYOUTS        (64)
 #define FFX_MAX_BINDLESS_DESCRIPTOR_COUNT (65536)
@@ -145,6 +143,7 @@ typedef struct BackendContext_VK {
 
         VkSampler               samplers[FFX_MAX_SAMPLERS];
         VkDescriptorSetLayout   descriptorSetLayout;
+        VkDescriptorPool        descriptorPool;  // vkfw patch: holds descriptorSets and nothing else; none in descriptor buffer mode
         VkDescriptorSet         descriptorSets[FFX_MAX_QUEUED_FRAMES * PIPELINE_DESCRIPTOR_SETS_PER_FRAME];
         uint32_t                descriptorSetIndex;
         VkPipelineLayout        pipelineLayout;
@@ -246,7 +245,6 @@ typedef struct BackendContext_VK {
 
     PipelineLayout*         pPipelineLayouts;
 
-    VkDescriptorPool        descriptorPool;
     uint32_t                bindlessBase;
 
     VkImageMemoryBarrier    imageMemoryBarriers[FFX_MAX_BARRIERS] = {};
@@ -1746,29 +1744,9 @@ FfxErrorCode CreateBackendContextVK(FfxInterface* backendInterface, FfxEffect ef
         vkEnumerateDeviceExtensionProperties(backendContext->physicalDevice, nullptr, &backendContext->numDeviceExtensions, nullptr);
         vkEnumerateDeviceExtensionProperties(backendContext->physicalDevice, nullptr, &backendContext->numDeviceExtensions, backendContext->extensionProperties);
 
-        // create a global descriptor pool to hold all descriptors we'll need
-        // vkfw patch: the upstream array had a duplicated SAMPLER entry and poolSizeCount = 5,
-        // which cut VK_DESCRIPTOR_TYPE_STORAGE_BUFFER off the pool (validation
-        // WARNING-CoreValidation-AllocateDescriptorSets-WrongType on every storage-buffer set).
-        VkDescriptorPoolCreateInfo descriptorPoolCreateInfo = {};
-        VkDescriptorPoolSize poolSizes[] = {
-            { VK_DESCRIPTOR_TYPE_SAMPLER, backendContext->maxEffectContexts * FFX_MAX_RESOURCE_COUNT * FFX_MAX_PASS_COUNT * FFX_MAX_QUEUED_FRAMES * MAX_PIPELINE_USAGE_PER_FRAME },
-            { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, backendContext->maxEffectContexts * FFX_MAX_RESOURCE_COUNT * FFX_MAX_PASS_COUNT * FFX_MAX_QUEUED_FRAMES * MAX_PIPELINE_USAGE_PER_FRAME },
-            { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, backendContext->maxEffectContexts * FFX_MAX_RESOURCE_COUNT * FFX_MAX_PASS_COUNT * FFX_MAX_QUEUED_FRAMES * MAX_PIPELINE_USAGE_PER_FRAME },
-            { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, backendContext->maxEffectContexts * FFX_MAX_RESOURCE_COUNT * FFX_MAX_PASS_COUNT * FFX_MAX_QUEUED_FRAMES * MAX_PIPELINE_USAGE_PER_FRAME },
-            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, backendContext->maxEffectContexts * FFX_MAX_RESOURCE_COUNT * FFX_MAX_PASS_COUNT * FFX_MAX_QUEUED_FRAMES * MAX_PIPELINE_USAGE_PER_FRAME },
-        };
-
-        descriptorPoolCreateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        descriptorPoolCreateInfo.pNext = nullptr;
-        descriptorPoolCreateInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-        descriptorPoolCreateInfo.poolSizeCount = FFX_ARRAY_ELEMENTS(poolSizes);
-        descriptorPoolCreateInfo.pPoolSizes = poolSizes;
-        descriptorPoolCreateInfo.maxSets = backendContext->maxEffectContexts * FFX_MAX_PASS_COUNT * MAX_PIPELINE_USAGE_PER_FRAME * FFX_MAX_QUEUED_FRAMES;
-
-        if (backendContext->vkFunctionTable.vkCreateDescriptorPool(backendContext->device, &descriptorPoolCreateInfo, nullptr, &backendContext->descriptorPool) != VK_SUCCESS) {
-            return FFX_ERROR_BACKEND_API_ERROR;
-        }
+        // vkfw patch: no global descriptor pool. Upstream's was sized for every pass of every possible context, five times a million
+        // descriptors a context: NVIDIA's driver accepts that, AMD's refuses it, and then no context can be made. Each pipeline layout
+        // makes a pool of exactly its own sets instead (CreatePipelineVK).
 
         // set bindless resource view to base
         backendContext->bindlessBase = (backendContext->maxEffectContexts * FFX_MAX_QUEUED_FRAMES * FFX_MAX_RESOURCE_COUNT * 2);
@@ -2534,10 +2512,6 @@ FfxErrorCode DestroyBackendContextVK(FfxInterface* backendInterface, FfxUInt32 e
     --backendContext->refCount;
 
     if (!backendContext->refCount) {
-
-        // clean up descriptor pool
-        backendContext->vkFunctionTable.vkDestroyDescriptorPool(backendContext->device, backendContext->descriptorPool, VK_NULL_HANDLE);
-        backendContext->descriptorPool = VK_NULL_HANDLE;
 
         // vkfw patch: the descriptor buffer
         if (backendContext->dbMemory != VK_NULL_HANDLE)
@@ -3841,13 +3815,42 @@ FfxErrorCode CreatePipelineVK(FfxInterface* backendInterface,
         }
     }
 
+    // vkfw patch: the pool of this layout's descriptor sets, exactly as large as they are (none in descriptor buffer mode)
+    pPipelineLayout->descriptorPool = VK_NULL_HANDLE;
+    if (!backendContext->useDescriptorBuffers)
+    {
+        const uint32_t       setCount = FFX_MAX_QUEUED_FRAMES * PIPELINE_DESCRIPTOR_SETS_PER_FRAME;
+        VkDescriptorPoolSize poolSizes[MAX_DESCRIPTOR_SET_LAYOUTS];
+        uint32_t             poolSizeCount = 0;
+        for (uint32_t binding = 0; binding < numLayoutBindings; ++binding)
+        {
+            if (layoutBindings[binding].descriptorCount == 0)
+                continue;
+            uint32_t poolSizeIndex = 0;
+            while (poolSizeIndex < poolSizeCount && poolSizes[poolSizeIndex].type != layoutBindings[binding].descriptorType)
+                ++poolSizeIndex;
+            if (poolSizeIndex == poolSizeCount)
+                poolSizes[poolSizeCount++] = { layoutBindings[binding].descriptorType, 0 };
+            poolSizes[poolSizeIndex].descriptorCount += layoutBindings[binding].descriptorCount * setCount;
+        }
+
+        VkDescriptorPoolCreateInfo descriptorPoolCreateInfo = {};
+        descriptorPoolCreateInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        descriptorPoolCreateInfo.maxSets       = setCount;
+        descriptorPoolCreateInfo.poolSizeCount = poolSizeCount;
+        descriptorPoolCreateInfo.pPoolSizes    = poolSizes;
+        if (backendContext->vkFunctionTable.vkCreateDescriptorPool(backendContext->device, &descriptorPoolCreateInfo, nullptr, &pPipelineLayout->descriptorPool) != VK_SUCCESS) {
+            return FFX_ERROR_BACKEND_API_ERROR;
+        }
+    }
+
     // allocate descriptor sets (none in descriptor buffer mode)
     pPipelineLayout->descriptorSetIndex = 0;
     for (uint32_t i = 0; !backendContext->useDescriptorBuffers && i < (FFX_MAX_QUEUED_FRAMES * PIPELINE_DESCRIPTOR_SETS_PER_FRAME); i++)
     {
         VkDescriptorSetAllocateInfo allocateInfo = {};
         allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        allocateInfo.descriptorPool = backendContext->descriptorPool;
+        allocateInfo.descriptorPool = pPipelineLayout->descriptorPool;
         allocateInfo.descriptorSetCount = 1;
         allocateInfo.pSetLayouts = &pPipelineLayout->descriptorSetLayout;
 
@@ -4113,11 +4116,12 @@ FfxErrorCode DestroyPipelineVK(FfxInterface* backendInterface, FfxPipelineState*
             pPipelineLayout->pipelineLayout = VK_NULL_HANDLE;
         }
 
-        // Descriptor sets (none in descriptor buffer mode: its template instead)
-        for (uint32_t i = 0; i < FFX_MAX_QUEUED_FRAMES * PIPELINE_DESCRIPTOR_SETS_PER_FRAME; i++) {
-            if (pPipelineLayout->descriptorSets[i] != VK_NULL_HANDLE)
-                backendContext->vkFunctionTable.vkFreeDescriptorSets(backendContext->device, backendContext->descriptorPool, 1, &pPipelineLayout->descriptorSets[i]);
+        // Descriptor sets, freed with their pool (none in descriptor buffer mode: its template instead)
+        for (uint32_t i = 0; i < FFX_MAX_QUEUED_FRAMES * PIPELINE_DESCRIPTOR_SETS_PER_FRAME; i++)
             pPipelineLayout->descriptorSets[i] = VK_NULL_HANDLE;
+        if (pPipelineLayout->descriptorPool != VK_NULL_HANDLE) {
+            backendContext->vkFunctionTable.vkDestroyDescriptorPool(backendContext->device, pPipelineLayout->descriptorPool, VK_NULL_HANDLE);
+            pPipelineLayout->descriptorPool = VK_NULL_HANDLE;
         }
         free(pPipelineLayout->dbTemplate);
         pPipelineLayout->dbTemplate = nullptr;
