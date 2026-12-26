@@ -441,6 +441,19 @@ FFX_API FfxErrorCode ffxBrixelizerGetOverflowCounters(FfxBrixelizerContext* cont
 /// @ingroup ffxBrixelizer
 FFX_API FfxErrorCode ffxBrixelizerGetPendingStaticInvalidationMask(FfxBrixelizerContext* context, uint32_t* outLevelMask);
 
+/// vkfw patch: while skip is set, static instances created, deleted or given another cascade range queue no invalidation: the bricks they
+/// were in stay as they are, and the application queues what it wants rebuilt (ffxBrixelizerInvalidateStaticRegion). Voxels rebuilt for
+/// another reason (a cascade that scrolls, another body's invalidation) take the instances as they are now. Off when the context is made.
+///
+/// @ingroup ffxBrixelizer
+FFX_API FfxErrorCode ffxBrixelizerSkipStaticInvalidations(FfxBrixelizerContext* context, bool skip);
+
+/// vkfw patch: queues the invalidation of a box in the static cascades of the levels of levelMask, taken at each level's next static update.
+/// As an instance's box, it reaches one voxel further on each side.
+///
+/// @ingroup ffxBrixelizer
+FFX_API FfxErrorCode ffxBrixelizerInvalidateStaticRegion(FfxBrixelizerContext* context, const FfxBrixelizerAABB* aabb, uint32_t levelMask);
+
 FFX_API FfxErrorCode ffxBrixelizerGetCascadeIndices(FfxBrixelizerContext* context, uint32_t level, uint32_t* staticIndex, uint32_t* moverIndex, uint32_t* dynamicIndex, uint32_t* mergedIndex);
 
 #ifdef __cplusplus

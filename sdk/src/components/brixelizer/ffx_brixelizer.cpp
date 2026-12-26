@@ -156,6 +156,8 @@ typedef struct FfxBrixelizerContext_Private {
     FfxBrixelizerRawMoverRemap*      remapScratch;
     // vkfw patch: ffxBrixelizerGetOverflowCounters.
     FfxBrixelizerOverflowCounters    overflow;
+    // vkfw patch: ffxBrixelizerSkipStaticInvalidations.
+    uint32_t                         skipStaticInvalidations;
 } FfxBrixelizerContext_Private;
 
 // vkfw patch: what a mover's transform was the last time each level rebuilt it, so that the next rebuild can tell the caches how far it moved.
@@ -961,14 +963,14 @@ static void resolveCascadeRange(const FfxBrixelizerContext_Private *context,
     *outMaxCascade = maxCascade;
 }
 
+static void addInvalidation(FfxBrixelizerContext_Private* context, FfxBrixelizerAABB aabb, uint32_t cascadesMask);
+
 static void addInvalidationJob(FfxBrixelizerContext_Private* context, FfxBrixelizerAABB aabb, uint32_t minCascade, uint32_t maxCascade, uint32_t isMover)
 {
     // vkfw patch: a mover is in no static cascade, and the cascades it is in are reset on each of their turns.
-    if (isMover) {
+    if (isMover || context->skipStaticInvalidations) {
         return;
     }
-
-    FfxBrixelizerInvalidation invalidation = {};
 
     uint32_t cascadesMask = 0;
     ifor (context->numCascades) {
@@ -979,6 +981,12 @@ static void addInvalidationJob(FfxBrixelizerContext_Private* context, FfxBrixeli
             cascadesMask |= 1 << i;
         }
     }
+    addInvalidation(context, aabb, cascadesMask);
+}
+
+static void addInvalidation(FfxBrixelizerContext_Private* context, FfxBrixelizerAABB aabb, uint32_t cascadesMask)
+{
+    FfxBrixelizerInvalidation invalidation = {};
     invalidation.cascades = cascadesMask;
     invalidation.aabb = aabb;
 
@@ -1197,6 +1205,29 @@ FfxErrorCode ffxBrixelizerGetPendingStaticInvalidationMask(FfxBrixelizerContext*
         mask |= context->invalidations[i].cascades;
     }
     *outLevelMask = mask;
+    return FFX_OK;
+}
+
+FfxErrorCode ffxBrixelizerSkipStaticInvalidations(FfxBrixelizerContext* uncastContext, bool skip)
+{
+    FFX_RETURN_ON_ERROR(uncastContext != NULL, FFX_ERROR_INVALID_POINTER);
+    ((FfxBrixelizerContext_Private*)uncastContext)->skipStaticInvalidations = skip ? 1 : 0;
+    return FFX_OK;
+}
+
+FfxErrorCode ffxBrixelizerInvalidateStaticRegion(FfxBrixelizerContext* uncastContext, const FfxBrixelizerAABB* aabb, uint32_t levelMask)
+{
+    FFX_RETURN_ON_ERROR(uncastContext != NULL && aabb != NULL, FFX_ERROR_INVALID_POINTER);
+    FfxBrixelizerContext_Private *context = (FfxBrixelizerContext_Private*)uncastContext;
+    uint32_t cascadesMask = 0;
+    ifor (context->numCascades) {
+        if ((context->cascades[i].flags & FFX_BRIXELIZER_CASCADE_STATIC) && (levelMask & (1u << i))) {
+            cascadesMask |= 1u << i;
+        }
+    }
+    if (cascadesMask) {
+        addInvalidation(context, *aabb, cascadesMask);
+    }
     return FFX_OK;
 }
 
