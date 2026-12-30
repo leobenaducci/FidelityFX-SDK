@@ -1286,6 +1286,17 @@ FfxFloat32 FfxBrixelizerGIComputeTemporalVariance(FfxFloat32x3 history_radiance,
     return diff * diff;
 }
 
+// vkfw patch: what the spherical harmonics read along lobe_dir under a uniform radiance of 1. The probes sum their 64 rays with their
+// cosine to the normal, unnormalised, and the read applies a clamped cosine about lobe_dir over 2 pi: 3.44 along the normal (the application
+// divides the diffuse output by it), and less the further lobe_dir leans from it, as the integral of the two clamped cosines does,
+// 2/3 (sin t + (pi - t) cos t).
+FfxFloat32 FfxBrixelizerGIUniformResponse(FfxFloat32x3 normal, FfxFloat32x3 lobe_dir)
+{
+    const FfxFloat32 cos_t = ffxSaturate(dot(normal, lobe_dir));
+    const FfxFloat32 sin_t = ffxSqrt(FfxFloat32(1.0) - cos_t * cos_t);
+    return FfxFloat32(3.44) * (sin_t + (FFX_BRIXELIZER_GI_PI - acos(cos_t)) * cos_t) / FFX_BRIXELIZER_GI_PI;
+}
+
 void FfxBrixelizerGISpecularPreTrace(FfxUInt32x2 quarter_res_tid)
 {
     FfxUInt32       g_starting_cascade = GetTracingConstantsStartCascade();
@@ -1859,6 +1870,9 @@ FfxFloat32 size_weight           = ffxSaturate(eps_size / (GetContextInfo().casc
             specular_output = FFX_BROADCAST_FLOAT32X4(0.0);
         if (any(isnan(specular_irradiance)) || any(isinf(specular_irradiance)))
             specular_irradiance = FFX_BROADCAST_FLOAT32X3(0.0);
+        // vkfw patch: brought to the scale of a traced hit, which is the radiance itself. As it was, a specular ray that escaped was filled
+        // up to 3.44 times too bright.
+        specular_irradiance /= FfxBrixelizerGIUniformResponse(pixel_normal, base_ray.major_direction);
 
 #if FFX_BRIXELIZER_GI_OPTION_DISABLE_DENOISER == 0
         FfxFloat32x4 specular_history = LoadSpecularTargetSRV(tid.xy);
