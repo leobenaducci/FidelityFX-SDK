@@ -70,6 +70,17 @@ void RectifyHistory(
     const FfxFloat32 fBoxScaleT = ffxMax(params.fDepthClipFactor, ffxMax(params.fAccumulationMask, fHrVelocityFactor));
     FfxFloat32 fBoxScale = ffxLerp(fScaleFactorInfluence, 1.0f, fBoxScaleT);
 
+    // At native resolution the box above is only one standard deviation wide. Jitter alone then
+    // clips a settled edge and cuts its history weight to 0.1. Allow three deviations at rest,
+    // still inside the current nine samples. Fade back to the original box by FSR2's motion
+    // threshold (0.1 display pixel), or on a depth, composition or reactive warning.
+    FfxFloat32 fNativeStability = 0.0f;
+    if (all(FFX_EQUAL(RenderSize(), DisplaySize()))) {
+        const FfxFloat32 fReject = ffxMax(fBoxScaleT, ffxMax(params.fHrVelocity, fTemporalReactiveFactor));
+        fNativeStability = 1.0f - ffxSaturate(fReject * 10.0f);
+        fBoxScale = 1.0f + 2.0f * fNativeStability;
+    }
+
     FfxFloat32x3 fScaledBoxVec = clippingBox.boxVec * fBoxScale;
     FfxFloat32x3 boxMin = clippingBox.boxCenter - fScaledBoxVec;
     FfxFloat32x3 boxMax = clippingBox.boxCenter + fScaledBoxVec;
@@ -95,6 +106,10 @@ void RectifyHistory(
         // Scale accumulation using rectification info
         const FfxFloat32x3 fAccumulationMin = ffxMin(fAccumulation, FFX_BROADCAST_FLOAT32X3(0.1f));
         fAccumulation = ffxLerp(fAccumulationMin, fAccumulation, ffxSaturate(fHistoryContribution));
+    } else {
+        // A native tap carries nearly a full Lanczos weight. Match the average tap that
+        // FSR2 assumes for its jitter cycle, only while the history still fits.
+        fAccumulation *= ffxLerp(1.0f, fUpsampleLanczosWeightScale / fAverageLanczosWeightPerFrame, fNativeStability);
     }
 }
 
