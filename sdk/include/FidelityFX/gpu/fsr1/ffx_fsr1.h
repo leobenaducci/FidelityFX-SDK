@@ -763,6 +763,14 @@ void FsrEasuH(
 #ifdef FSR_RCAS_DENOISE
      lobe *= nz;
 #endif
+     // Also bound the final negative lobe by the center. Subtract at most 3/4 of
+     // each channel before normalization. A flat zero channel imposes no limit.
+     FfxFloat32 floorE = FfxFloat32(1.0e-12);
+     FfxFloat32 floorSum = FfxFloat32(4.0) * floorE;
+     FfxFloat32 ratioR = max(eR, floorE) * ffxReciprocal(max(bR + dR + fR + hR, floorSum));
+     FfxFloat32 ratioG = max(eG, floorE) * ffxReciprocal(max(bG + dG + fG + hG, floorSum));
+     FfxFloat32 ratioB = max(eB, floorE) * ffxReciprocal(max(bB + dB + fB + hB, floorSum));
+     lobe = max(lobe, FfxFloat32(-0.75) * ffxMin3(ratioR, ratioG, ratioB));
      // Resolve, which needs the medium precision rcp approximation to avoid visible tonality changes.
      FfxFloat32 rcpL = ffxApproximateReciprocalMedium(FfxFloat32(4.0) * lobe + FfxFloat32(1.0));
      pixR            = (lobe * bR + lobe * dR + lobe * hR + lobe * fR + eR) * rcpL;
@@ -862,6 +870,14 @@ void FsrEasuH(
   #ifdef FSR_RCAS_DENOISE
    lobe*=nz;
   #endif
+  // Also bound the final negative lobe by the center. Subtract at most 3/4 of
+  // each channel before normalization. A flat zero channel imposes no limit.
+  FfxFloat16 floorE = FFX_BROADCAST_FLOAT16(0.00006103515625);
+  FfxFloat16 floorSum = FFX_BROADCAST_FLOAT16(4.0) * floorE;
+  FfxFloat16 ratioR = max(eR, floorE) * ffxReciprocalHalf(max(bR + dR + fR + hR, floorSum));
+  FfxFloat16 ratioG = max(eG, floorE) * ffxReciprocalHalf(max(bG + dG + fG + hG, floorSum));
+  FfxFloat16 ratioB = max(eB, floorE) * ffxReciprocalHalf(max(bB + dB + fB + hB, floorSum));
+  lobe = max(lobe, FFX_BROADCAST_FLOAT16(-0.75) * ffxMin3Half(ratioR, ratioG, ratioB));
   // Resolve, which needs the medium precision rcp approximation to avoid visible tonality changes.
   FfxFloat16 rcpL=ffxApproximateReciprocalMediumHalf(FFX_BROADCAST_FLOAT16(4.0)*lobe+FFX_BROADCAST_FLOAT16(1.0));
   pixR=(lobe*bR+lobe*dR+lobe*hR+lobe*fR+eR)*rcpL;
@@ -981,6 +997,14 @@ void FsrEasuH(
   #ifdef FSR_RCAS_DENOISE
    lobe*=nz;
   #endif
+  // Also bound the final negative lobe by the center. Subtract at most 3/4 of
+  // each channel before normalization. A flat zero channel imposes no limit.
+  FfxFloat16x2 floorE = FFX_BROADCAST_FLOAT16X2(0.00006103515625);
+  FfxFloat16x2 floorSum = FFX_BROADCAST_FLOAT16X2(4.0) * floorE;
+  FfxFloat16x2 ratioR = max(eR, floorE) * ffxReciprocalHalf(max(bR + dR + fR + hR, floorSum));
+  FfxFloat16x2 ratioG = max(eG, floorE) * ffxReciprocalHalf(max(bG + dG + fG + hG, floorSum));
+  FfxFloat16x2 ratioB = max(eB, floorE) * ffxReciprocalHalf(max(bB + dB + fB + hB, floorSum));
+  lobe = max(lobe, FFX_BROADCAST_FLOAT16X2(-0.75) * ffxMin3Half(ratioR, ratioG, ratioB));
   // Resolve, which needs the medium precision rcp approximation to avoid visible tonality changes.
   FfxFloat16x2 rcpL=ffxApproximateReciprocalMediumHalf(FFX_BROADCAST_FLOAT16X2(4.0)*lobe+FFX_BROADCAST_FLOAT16X2(1.0));
   pixR=(lobe*bR+lobe*dR+lobe*hR+lobe*fR+eR)*rcpL;
